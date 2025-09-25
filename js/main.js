@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-
 import Stats from 'three/addons/libs/stats.module.js';
-
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
@@ -10,195 +8,189 @@ const manager = new THREE.LoadingManager();
 
 let camera, scene, renderer, stats, object, loader, guiMorphsFolder;
 let mixer;
-
 const clock = new THREE.Clock();
 
-const params = {
-    asset: 'Samba Dancing'
-};
+// 📌 Modelo base
+const BASE_MODEL = 'Paladin_WProp_J_Nordstrom';
 
+// 📌 Lista de animaciones
 const assets = [
-    'Samba Dancing',
-    'morph_test',
-    'monkey',
-    'monkey_embedded_texture',
-    'vCube',
+  'Paladin_WProp_J_Nordstrom',
+  'Fast_Run',
+  'Martelo_2',
+  'Punching',
+  'Double_Dagger_Stab',
+  'Boxing'
 ];
 
+// Guardamos las animaciones
+const animationClips = {};
+let activeAction;
+
+const params = {
+  animation: BASE_MODEL
+};
 
 init();
 
 function init() {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
 
-    const container = document.createElement('div');
-    document.body.appendChild(container);
+  camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 2000);
+  camera.position.set(100, 200, 300);
 
-    camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 2000);
-    camera.position.set(100, 200, 300);
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xa0a0a0);
+  scene.fog = new THREE.Fog(0xa0a0a0, 200, 1000);
 
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xa0a0a0);
-    scene.fog = new THREE.Fog(0xa0a0a0, 200, 1000);
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 5);
+  hemiLight.position.set(0, 200, 0);
+  scene.add(hemiLight);
 
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 5);
-    hemiLight.position.set(0, 200, 0);
-    scene.add(hemiLight);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 5);
+  dirLight.position.set(0, 200, 100);
+  dirLight.castShadow = true;
+  dirLight.shadow.camera.top = 180;
+  dirLight.shadow.camera.bottom = -100;
+  dirLight.shadow.camera.left = -120;
+  dirLight.shadow.camera.right = 120;
+  scene.add(dirLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 5);
-    dirLight.position.set(0, 200, 100);
-    dirLight.castShadow = true;
-    dirLight.shadow.camera.top = 180;
-    dirLight.shadow.camera.bottom = - 100;
-    dirLight.shadow.camera.left = - 120;
-    dirLight.shadow.camera.right = 120;
-    scene.add(dirLight);
+  // Plano del suelo
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2000, 2000),
+    new THREE.MeshPhongMaterial({ color: 0x999999, depthWrite: false })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
 
-    // scene.add( new THREE.CameraHelper( dirLight.shadow.camera ) );
+  const grid = new THREE.GridHelper(2000, 20, 0x000000, 0x000000);
+  grid.material.opacity = 0.2;
+  grid.material.transparent = true;
+  scene.add(grid);
 
-    // ground
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshPhongMaterial({ color: 0x999999, depthWrite: false }));
-    mesh.rotation.x = - Math.PI / 2;
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+  loader = new FBXLoader(manager);
 
-    const grid = new THREE.GridHelper(2000, 20, 0x000000, 0x000000);
-    grid.material.opacity = 0.2;
-    grid.material.transparent = true;
-    scene.add(grid);
+  // Cargar modelo base
+  loadBaseModel(BASE_MODEL);
 
-    loader = new FBXLoader(manager);
-    loadAsset(params.asset);
+  // Cargar animaciones extra
+  assets.forEach(anim => {
+    if (anim !== BASE_MODEL) {
+      loadAnimation(anim);
+    }
+  });
 
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setAnimationLoop(animate);
-    renderer.shadowMap.enabled = true;
-    container.appendChild(renderer.domElement);
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setAnimationLoop(animate);
+  renderer.shadowMap.enabled = true;
+  container.appendChild(renderer.domElement);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 100, 0);
-    controls.update();
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 100, 0);
+  controls.update();
 
-    window.addEventListener('resize', onWindowResize);
+  window.addEventListener('resize', onWindowResize);
 
-    // stats
-    stats = new Stats();
-    container.appendChild(stats.dom);
+  // stats
+  stats = new Stats();
+  container.appendChild(stats.dom);
 
-    const gui = new GUI();
-    gui.add(params, 'asset', assets).onChange(function (value) {
+  // 📌 GUI: en vez de recargar modelo → reproducir animación
+  const gui = new GUI();
+  gui.add(params, 'animation', assets).onChange(function (value) {
+    playAnimation(value);
+  });
 
-        loadAsset(value);
+  guiMorphsFolder = gui.addFolder('Morphs').hide();
 
-    });
-
-    guiMorphsFolder = gui.addFolder('Morphs').hide();
-
+  // 📌 Teclas 1-6 → reproducir animación
+  window.addEventListener('keydown', (event) => {
+    const key = event.key;
+    if (key >= '1' && key <= '6') {
+      const index = parseInt(key) - 1;
+      if (assets[index]) {
+        params.animation = assets[index];
+        playAnimation(params.animation);
+      }
+    }
+  });
 }
 
-function loadAsset(asset) {
+// 📌 Cargar modelo base
+function loadBaseModel(asset) {
+  loader.load('models/fbx/' + asset + '.fbx', function (group) {
+    object = group;
 
-    loader.load('models/fbx/' + asset + '.fbx', function (group) {
+    // Escalado dinámico
+    const box = new THREE.Box3().setFromObject(object);
+    const size = box.getSize(new THREE.Vector3());
+    const desiredHeight = 200;
+    const scaleFactor = desiredHeight / size.y;
+    object.scale.setScalar(scaleFactor);
 
-        if (object) {
+    // Recentrar
+    const newBox = new THREE.Box3().setFromObject(object);
+    const center = newBox.getCenter(new THREE.Vector3());
+    object.position.sub(center);
+    object.position.y += newBox.getSize(new THREE.Vector3()).y / 2;
 
-            object.traverse(function (child) {
+    camera.position.set(100, 200, 300);
+    camera.lookAt(0, newBox.getSize(new THREE.Vector3()).y / 2, 0);
 
-                if (child.isSkinnedMesh) {
+    mixer = new THREE.AnimationMixer(object);
 
-                    child.skeleton.dispose();
+    if (group.animations && group.animations.length) {
+      animationClips[asset] = group.animations[0];
+      playAnimation(asset);
+    }
 
-                }
+    scene.add(object);
+    console.log("✅ Modelo base cargado:", asset);
+  });
+}
 
-                if (child.material) {
+// 📌 Cargar solo animaciones
+function loadAnimation(asset) {
+  loader.load('models/fbx/' + asset + '.fbx', function (group) {
+    if (group.animations && group.animations.length) {
+      animationClips[asset] = group.animations[0];
+      console.log("💾 Animación importada:", asset);
+    } else {
+      console.warn("⚠ El archivo no contiene animaciones:", asset);
+    }
+  });
+}
 
-                    const materials = Array.isArray(child.material) ? child.material : [child.material];
-                    materials.forEach(material => {
+// 📌 Reproducir animación
+function playAnimation(name) {
+  if (!mixer || !animationClips[name]) {
+    console.warn("⚠ No se encontró animación:", name);
+    return;
+  }
 
-                        if (material.map) material.map.dispose();
-                        material.dispose();
+  if (activeAction) activeAction.stop();
 
-                    });
+  const action = mixer.clipAction(animationClips[name]);
+  action.reset().fadeIn(0.2).play();
+  activeAction = action;
 
-                }
-
-                if (child.geometry) child.geometry.dispose();
-
-            });
-
-            scene.remove(object);
-
-        }
-
-        //
-
-        object = group;
-
-        if (object.animations && object.animations.length) {
-
-            mixer = new THREE.AnimationMixer(object);
-
-            const action = mixer.clipAction(object.animations[0]);
-            action.play();
-
-        } else {
-
-            mixer = null;
-
-        }
-
-        guiMorphsFolder.children.forEach((child) => child.destroy());
-        guiMorphsFolder.hide();
-
-        object.traverse(function (child) {
-
-            if (child.isMesh) {
-
-                child.castShadow = true;
-                child.receiveShadow = true;
-
-                if (child.morphTargetDictionary) {
-
-                    guiMorphsFolder.show();
-                    const meshFolder = guiMorphsFolder.addFolder(child.name || child.uuid);
-                    Object.keys(child.morphTargetDictionary).forEach((key) => {
-
-                        meshFolder.add(child.morphTargetInfluences, child.morphTargetDictionary[key], 0, 1, 0.01);
-
-                    });
-
-                }
-
-            }
-
-        });
-
-        scene.add(object);
-
-    });
-
+  console.log("▶ Reproduciendo animación:", name);
 }
 
 function onWindowResize() {
-
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-
-    renderer.setSize(window.innerWidth, window.innerHeight);
-
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
-//
-
 function animate() {
-
-    const delta = clock.getDelta();
-
-    if (mixer) mixer.update(delta);
-
-    renderer.render(scene, camera);
-
-    stats.update();
-
+  const delta = clock.getDelta();
+  if (mixer) mixer.update(delta);
+  renderer.render(scene, camera);
+  stats.update();
 }
